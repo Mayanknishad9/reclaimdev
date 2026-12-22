@@ -79,7 +79,7 @@ Each release has a standalone executable for `windows`, `darwin` (macOS) and `li
 Windows (PowerShell):
 
 ```powershell
-$v = "v0.1.1"; $f = "reclaimdev_${v}_windows_amd64.exe"
+$v = "v0.1.2"; $f = "reclaimdev_${v}_windows_amd64.exe"
 Invoke-WebRequest "https://github.com/Mayanknishad9/reclaimdev/releases/download/$v/$f" -OutFile $f
 Invoke-WebRequest "https://github.com/Mayanknishad9/reclaimdev/releases/download/$v/checksums.txt" -OutFile checksums.txt
 
@@ -93,7 +93,7 @@ Rename-Item $f reclaimdev.exe   # then move it to a folder on your PATH
 Linux and macOS:
 
 ```sh
-v=v0.1.1; f=reclaimdev_${v}_linux_amd64   # or linux_arm64, darwin_arm64, darwin_amd64
+v=v0.1.2; f=reclaimdev_${v}_linux_amd64   # or linux_arm64, darwin_arm64, darwin_amd64
 curl -LO "https://github.com/Mayanknishad9/reclaimdev/releases/download/$v/$f"
 curl -LO "https://github.com/Mayanknishad9/reclaimdev/releases/download/$v/checksums.txt"
 
