@@ -252,7 +252,7 @@ func runClean(args []string) error {
 
 func runCompact(args []string) error {
 	fs := flag.NewFlagSet("compact", flag.ExitOnError)
-	distro := fs.String("distro", "", "WSL distro to compact (name as in `wsl -l`)")
+	distro := fs.String("distro", "", "WSL distro to compact, as listed by wsl -l")
 	docker := fs.Bool("docker", false, "compact Docker Desktop's disk")
 	yes := fs.Bool("yes", false, "do not ask for confirmation")
 	dry := fs.Bool("dry-run", false, "only print the steps")
