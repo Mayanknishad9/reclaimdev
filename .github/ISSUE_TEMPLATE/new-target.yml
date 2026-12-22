@@ -1,0 +1,44 @@
+name: New target
+description: Suggest a cache, model store or build folder reclaimdev should find.
+labels: [enhancement]
+body:
+  - type: input
+    id: tool
+    attributes:
+      label: Tool
+      description: For example bun, Poetry, Xcode DerivedData.
+    validations:
+      required: true
+  - type: textarea
+    id: paths
+    attributes:
+      label: Default location on each OS
+      description: The folder on Windows, macOS and Linux.
+      placeholder: |
+        Windows: %LOCALAPPDATA%\...
+        macOS: ~/Library/Caches/...
+        Linux: ~/.cache/...
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Environment variable that overrides the location
+      description: Leave empty if there is none.
+  - type: input
+    id: clean
+    attributes:
+      label: The tool's own clean command
+      description: For example `npm cache clean --force`. Leave empty if there is none.
+  - type: input
+    id: docs
+    attributes:
+      label: Documentation link
+      description: Where the location and clean command are documented.
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Is it safe to delete?
+      description: What happens the next time the tool runs after the folder is removed.
