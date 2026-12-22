@@ -6,7 +6,7 @@ import (
 )
 
 var nodeTargets = []Target{
-	{Name: "npm", Kind: "cache", Clean: []string{"npm", "cache", "clean", "--force"}, Paths: func() []string {
+	{Name: "npm", Kind: "cache", Clean: []string{"npm", "cache", "clean", "--force"}, Env: "npm_config_cache", Paths: func() []string {
 		return []string{first(os.Getenv("npm_config_cache"), byOS(
 			filepath.Join(os.Getenv("LOCALAPPDATA"), "npm-cache"),
 			filepath.Join(home(), ".npm"),
@@ -19,7 +19,7 @@ var nodeTargets = []Target{
 			filepath.Join(home(), "Library", "pnpm", "store"),
 			filepath.Join(first(os.Getenv("XDG_DATA_HOME"), filepath.Join(home(), ".local", "share")), "pnpm", "store"))}
 	}},
-	{Name: "yarn", Kind: "cache", Clean: []string{"yarn", "cache", "clean"}, Paths: func() []string {
+	{Name: "yarn", Kind: "cache", Clean: []string{"yarn", "cache", "clean"}, Env: "YARN_CACHE_FOLDER", Paths: func() []string {
 		return []string{first(os.Getenv("YARN_CACHE_FOLDER"), byOS(
 			filepath.Join(os.Getenv("LOCALAPPDATA"), "Yarn", "Cache"),
 			filepath.Join(cacheDir(), "Yarn"),

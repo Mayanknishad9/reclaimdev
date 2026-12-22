@@ -23,8 +23,11 @@ func diskpartScript(disks []Disk) string {
 }
 
 func optimizeCmd(d Disk) string {
-	return fmt.Sprintf("Optimize-VHD -Path '%s' -Mode Full", strings.ReplaceAll(d.Path, "'", "''"))
+	return fmt.Sprintf("Optimize-VHD -Path '%s' -Mode Full", psQuotes.Replace(d.Path))
 }
+
+// psQuotes doubles every character PowerShell accepts as a single quote.
+var psQuotes = strings.NewReplacer("'", "''", "\u2018", "\u2018\u2018", "\u2019", "\u2019\u2019", "\u201a", "\u201a\u201a", "\u201b", "\u201b\u201b")
 
 // Steps returns the commands Compact will run, for display.
 func Steps(disks []Disk, optimize bool) []string {
@@ -41,3 +44,6 @@ func Steps(disks []Disk, optimize bool) []string {
 	}
 	return steps
 }
+
+// isDocker matches Docker Desktop's own distros, not user distros with a similar name.
+func isDocker(name string) bool { return name == "docker-desktop" || name == "docker-desktop-data" }

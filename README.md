@@ -166,7 +166,7 @@ Flags accept one or two dashes, so `-json` and `--json` are the same. `scan --he
 | `uv` | `%LOCALAPPDATA%\uv\cache` | `~/.cache/uv` | `~/.cache/uv` | `UV_CACHE_DIR`, `XDG_CACHE_HOME` (macOS, Linux) | `uv cache clean` |
 | `go-build` | `go env GOCACHE` | `go env GOCACHE` | `go env GOCACHE` | `GOCACHE` | `go clean -cache` |
 | `go-mod` | `go env GOMODCACHE` | `go env GOMODCACHE` | `go env GOMODCACHE` | `GOMODCACHE`, `GOPATH` | `go clean -modcache` |
-| `cargo` | `~\.cargo\registry`, `~\.cargo\git` | `~/.cargo/registry`, `~/.cargo/git` | `~/.cargo/registry`, `~/.cargo/git` | `CARGO_HOME` | removes the folders |
+| `cargo` | `registry`, `git\db` and `git\checkouts` in `~\.cargo` | `registry`, `git/db` and `git/checkouts` in `~/.cargo` | `registry`, `git/db` and `git/checkouts` in `~/.cargo` | `CARGO_HOME` | removes the folders |
 | `gradle-cache` | `~\.gradle\caches` | `~/.gradle/caches` | `~/.gradle/caches` | `GRADLE_USER_HOME` | removes the folder |
 | `maven` | `~\.m2\repository` | `~/.m2/repository` | `~/.m2/repository` | none | removes the folder |
 | `nuget` | `~\.nuget\packages` | `~/.nuget/packages` | `~/.nuget/packages` | `NUGET_PACKAGES` | `dotnet nuget locals global-packages --clear` |
@@ -189,20 +189,20 @@ Model targets are reported but not counted as reclaimable. They are never part o
 
 | Target | Matches |
 |---|---|
-| `node_modules` | any `node_modules` folder |
+| `node_modules` | a `node_modules` folder next to a `package.json` |
 | `venv` | a `.venv` or `venv` folder that contains `pyvenv.cfg` |
 | `cargo-target` | a `target` folder next to a `Cargo.toml` |
 | `gradle` | a `build` or `.gradle` folder next to `build.gradle`, `build.gradle.kts`, `settings.gradle` or `settings.gradle.kts` |
 
 Project folders are always removed directly, not through a tool command.
 
-Search roots default to whichever of these exist: `~/source`, `~/code`, `~/projects`, `~/dev`, `~/Documents/GitHub`, `~/oss`. Pass `--root` to search somewhere else. The walk does not enter hidden folders or `node_modules`, and does not descend into a folder it has already matched.
+Search roots default to whichever of these exist: `~/source`, `~/code`, `~/projects`, `~/dev`, `~/Documents/GitHub`, `~/oss`. Pass `--root` to search somewhere else. The walk does not enter hidden folders, `node_modules` or the per-user app data folders (`AppData\Local` and `AppData\Roaming` on Windows, `~/Library/Caches` and `~/Library/Application Support` on macOS), and does not descend into a folder it has already matched.
 
-A match is reported only if its project has not changed for `--older-than` (default 30 days). The project's age is the newest modification time among the entries directly inside the project folder, ignoring `node_modules`, `.venv`, `venv`, `target`, `build`, `.gradle` and `.git`.
+A match is reported only if its project has not changed for `--older-than` (default 30 days). The project's age is the newest modification time among the entries directly inside the project folder, ignoring `node_modules`, `.venv`, `venv`, `target`, `build`, `.gradle` and `.git`. If nothing else is there, the project folder's own time is used.
 
 ### How folders are removed
 
-When a target has a clean command (see the tables above) and that tool is on your `PATH`, reclaimdev runs the command instead of deleting files, so the tool keeps its cache consistent. Otherwise it removes the folder:
+When a target has a clean command (see the tables above) and that tool is on your `PATH`, reclaimdev runs the command instead of deleting files, so the tool keeps its cache consistent. The command runs from your home folder and, except for `pnpm`, is pointed at the folder in the list, even if the tool's config file names another one. Otherwise it removes the folder:
 
 - **Windows:** moves it to the Recycle Bin. This does not free space until you empty the bin. Pass `--permanent` to delete directly. If a folder is too big for the bin, Windows warns before deleting it permanently.
 - **macOS and Linux:** deletes it permanently.
@@ -216,7 +216,8 @@ When a target has a clean command (see the tables above) and that tool is on you
 - Before it changes anything, `clean` prints each folder with its size and removal method and asks you to type `yes`. For a permanent delete you type the total size shown instead, for example `23.1 GB`. `--yes` skips the prompt.
 - On Windows, removed folders go to the Recycle Bin unless you pass `--permanent`.
 - Symbolic links and junctions are never followed, while sizing or while deleting. A target folder that is itself a link or junction is refused. A cache folder that is a link, for example a cache moved to another drive, is skipped.
-- A filesystem root, your home folder or any parent of your home folder is refused, even if an environment variable points there.
+- A filesystem root, your home folder, `Desktop`, `Documents`, `Downloads`, the default search roots, your user cache and config folders, and any parent of these are refused, even if an environment variable points there.
+- A cache location that is not an absolute path is skipped.
 - Models are never removed unless you name them, and duplicate model files are never removed.
 
 ## Compacting WSL and Docker disks

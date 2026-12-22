@@ -64,6 +64,9 @@ func newFlags(name string) (*flag.FlagSet, *targets.Options) {
 	fs.Usage = func() { fmt.Fprintf(os.Stderr, usage, strings.Join(targets.GroupNames(), ", ")); fs.PrintDefaults() }
 	o := &targets.Options{OlderThan: 30 * 24 * time.Hour}
 	fs.Func("root", "project folder to search (repeatable; default: ~/source, ~/code, ~/projects, ~/dev, ~/Documents/GitHub, ~/oss)", func(s string) error {
+		if s == "" {
+			return fmt.Errorf("empty folder")
+		}
 		o.Roots = append(o.Roots, s)
 		return nil
 	})
@@ -257,6 +260,9 @@ func runCompact(args []string) error {
 	yes := fs.Bool("yes", false, "do not ask for confirmation")
 	dry := fs.Bool("dry-run", false, "only print the steps")
 	fs.Parse(args)
+	if fs.NArg() > 0 { // flags after it, such as --dry-run, were not parsed
+		return fmt.Errorf("unexpected argument %q; quote a distro name that has spaces", fs.Arg(0))
+	}
 	if !vhd.Supported {
 		fmt.Println("compact is not applicable here: it shrinks WSL/Docker Desktop .vhdx files on Windows. scan and clean work for caches.")
 		return nil
