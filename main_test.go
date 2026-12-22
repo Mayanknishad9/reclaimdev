@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Flag parsing stops at a positional argument, so a --dry-run after it would be ignored.
@@ -37,6 +38,11 @@ func TestCleanReportsPartialFailure(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(root, p, f), []byte("x"), 0o644); err != nil {
 				t.Fatal(err)
 			}
+		}
+		// A file written in the current clock tick is not yet older than 0d.
+		old := time.Now().Add(-time.Hour)
+		if err := os.Chtimes(filepath.Join(root, p, "package.json"), old, old); err != nil {
+			t.Fatal(err)
 		}
 	}
 	f, err := os.Open(filepath.Join(root, "busy", "node_modules", "a.js"))
