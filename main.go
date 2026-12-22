@@ -283,7 +283,7 @@ func runCompact(args []string) error {
 	}
 	for _, d := range sel {
 		if !d.Docker {
-			fmt.Printf("Tip: make it shrink by itself (WSL 2.0+): wsl --manage %s --set-sparse true\n", d.Name)
+			fmt.Printf("Tip: WSL 3.0 and later can do this itself: wsl --manage %s --compact\n", d.Name)
 		}
 	}
 	if *dry {

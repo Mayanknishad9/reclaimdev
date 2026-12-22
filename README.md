@@ -79,7 +79,7 @@ Each release has a standalone executable for `windows`, `darwin` (macOS) and `li
 Windows (PowerShell):
 
 ```powershell
-$v = "v0.1.0"; $f = "reclaimdev_${v}_windows_amd64.exe"
+$v = "v0.1.1"; $f = "reclaimdev_${v}_windows_amd64.exe"
 Invoke-WebRequest "https://github.com/Mayanknishad9/reclaimdev/releases/download/$v/$f" -OutFile $f
 Invoke-WebRequest "https://github.com/Mayanknishad9/reclaimdev/releases/download/$v/checksums.txt" -OutFile checksums.txt
 
@@ -93,7 +93,7 @@ Rename-Item $f reclaimdev.exe   # then move it to a folder on your PATH
 Linux and macOS:
 
 ```sh
-v=v0.1.0; f=reclaimdev_${v}_linux_amd64   # or linux_arm64, darwin_arm64, darwin_amd64
+v=v0.1.1; f=reclaimdev_${v}_linux_amd64   # or linux_arm64, darwin_arm64, darwin_amd64
 curl -LO "https://github.com/Mayanknishad9/reclaimdev/releases/download/$v/$f"
 curl -LO "https://github.com/Mayanknishad9/reclaimdev/releases/download/$v/checksums.txt"
 
@@ -231,11 +231,14 @@ When a target has a clean command (see the tables above) and that tool is on you
 
 It needs a terminal started with **Run as administrator**. It asks you to type `yes` after you save your work in WSL and quit Docker Desktop. Run `reclaimdev compact --distro NAME --dry-run` first to see the exact commands for your disk.
 
-With WSL 2.0 or later you can make a distro return space on its own, so you do not need to compact it again:
+WSL 3.0 and later can compact a stopped distro without reclaimdev or an extra module:
 
 ```powershell
-wsl --manage <distro> --set-sparse true
+wsl --shutdown
+wsl --manage <distro> --compact
 ```
+
+You may see advice to run `wsl --manage <distro> --set-sparse true` so the disk shrinks by itself. WSL has kept that option behind an `--allow-unsafe` flag [since 2.5.6](https://github.com/microsoft/WSL/releases/tag/2.5.6), so reclaimdev does not recommend it.
 
 On macOS and Linux, `compact` prints that it does not apply and exits.
 
