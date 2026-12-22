@@ -55,7 +55,7 @@ func TestDefaultsUseHome(t *testing.T) {
 	t.Setenv("CARGO_HOME", "")
 	t.Setenv("OLLAMA_MODELS", "")
 	for target, want := range map[string]string{
-		"cargo":  filepath.Join(h, ".cargo", "git"),
+		"cargo":  filepath.Join(h, ".cargo", "git", "db"),
 		"maven":  filepath.Join(h, ".m2", "repository"),
 		"ollama": filepath.Join(h, ".ollama", "models"),
 	} {
@@ -84,8 +84,11 @@ func TestParseAge(t *testing.T) {
 			t.Errorf("ParseAge(%q) = %v, %v", in, got, err)
 		}
 	}
-	if _, err := ParseAge("xd"); err == nil {
-		t.Error("want error")
+	// A negative or overflowing age puts the cutoff in the future and matches every project.
+	for _, in := range []string{"xd", "-1d", "-5h", "200000d"} {
+		if got, err := ParseAge(in); err == nil {
+			t.Errorf("ParseAge(%q) = %v, want error", in, got)
+		}
 	}
 }
 
@@ -198,5 +201,110 @@ func TestCleanRefusesHome(t *testing.T) {
 	}
 	if _, err := os.Stat(h); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCleanRefusesUserFolders(t *testing.T) {
+	base := t.TempDir()
+	h := filepath.Join(base, "users", "me")
+	t.Setenv("HOME", h)
+	t.Setenv("USERPROFILE", h)
+	t.Setenv("LOCALAPPDATA", filepath.Join(h, "AppData", "Local"))
+	t.Setenv("APPDATA", filepath.Join(h, "AppData", "Roaming"))
+	for _, d := range []string{"Documents", "oss", filepath.Join("AppData", "Local")} {
+		mk(t, filepath.Join(h, d, "keep.txt"), time.Now())
+	}
+	alias := filepath.Join(base, "alias")
+	link(t, filepath.Join(base, "users"), alias)
+	for _, p := range []string{
+		filepath.Join(h, "Documents"),
+		filepath.Join(h, "oss"),
+		cacheDir(),
+		filepath.Join(alias, "me"), // home spelled through a link
+	} {
+		if err := os.MkdirAll(p, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := Clean(Item{Path: p}, true); err == nil {
+			t.Errorf("Clean(%s) allowed", p)
+		}
+	}
+}
+
+func TestScanIgnoresRelativePaths(t *testing.T) {
+	wd := t.TempDir()
+	t.Chdir(wd)
+	// With no home or LOCALAPPDATA, defaults like "npm-cache" would resolve inside the working directory.
+	for _, k := range []string{"HOME", "USERPROFILE", "LOCALAPPDATA", "XDG_CACHE_HOME", "npm_config_cache", "GRADLE_USER_HOME"} {
+		t.Setenv(k, "")
+	}
+	t.Setenv("OLLAMA_MODELS", "models")
+	for _, d := range []string{"npm-cache", ".npm", ".gradle/caches", "models", "code"} {
+		mk(t, filepath.Join(wd, d, "f"), time.Now())
+	}
+	for _, it := range Scan(Options{}, map[string]bool{"npm": true, "gradle-cache": true, "ollama": true}) {
+		if !filepath.IsAbs(it.Path) {
+			t.Errorf("scan returned relative path %s", it.Path)
+		}
+	}
+	if r := DefaultRoots(); len(r) != 0 {
+		t.Errorf("DefaultRoots without a home = %v", r)
+	}
+}
+
+func TestCargoHomeAtHomeSparesGitFolder(t *testing.T) {
+	h := t.TempDir()
+	t.Setenv("CARGO_HOME", h)
+	mk(t, filepath.Join(h, "git", "my-repo", "main.go"), time.Now())
+	if items := Scan(Options{}, map[string]bool{"cargo": true}); len(items) != 0 {
+		t.Errorf("got %+v, want nothing", items)
+	}
+}
+
+func TestProjectMatching(t *testing.T) {
+	root, _ := filepath.EvalSymlinks(t.TempDir())
+	old := time.Now().AddDate(0, 0, -60)
+	t.Setenv("LOCALAPPDATA", filepath.Join(root, "AppData", "Local"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(root, "AppData", "Local"))
+	t.Setenv("HOME", root)
+	mk(t, filepath.Join(root, "app", "package.json"), old)
+	mk(t, filepath.Join(root, "app", "node_modules", "a", "i.js"), old)
+	mk(t, filepath.Join(root, "global", "node_modules", "npm", "i.js"), old)            // npm -g prefix: no package.json
+	mk(t, filepath.Join(root, "fresh", ".venv", "pyvenv.cfg"), old)                     // nothing else to date it by
+	mk(t, filepath.Join(cacheDir(), "Programs", "editor", "package.json"), old)         // installed app
+	mk(t, filepath.Join(cacheDir(), "Programs", "editor", "node_modules", "a.js"), old) // installed app
+
+	// Overlapping roots must not list a folder twice.
+	items := Scan(Options{Roots: []string{root, filepath.Join(root, "app")}, OlderThan: 24 * time.Hour}, map[string]bool{"node_modules": true, "venv": true})
+	if len(items) != 1 || items[0].Path != filepath.Join(root, "app", "node_modules") {
+		t.Errorf("got %+v, want only app/node_modules", items)
+	}
+}
+
+// TestToolHelper stands in for a tool's clean command.
+func TestToolHelper(t *testing.T) {
+	if out := os.Getenv("TOOL_HELPER_OUT"); out != "" {
+		wd, _ := os.Getwd()
+		os.WriteFile(out, []byte(wd+"\n"+os.Getenv("FAKE_CACHE")), 0o644)
+	}
+}
+
+func TestCleanToolUsesListedFolder(t *testing.T) {
+	h, cache, project := t.TempDir(), t.TempDir(), t.TempDir()
+	h, _ = filepath.EvalSymlinks(h)
+	t.Setenv("HOME", h)
+	t.Setenv("USERPROFILE", h)
+	out := filepath.Join(t.TempDir(), "out")
+	t.Setenv("TOOL_HELPER_OUT", out)
+	t.Chdir(project) // project config here must not redirect the tool
+	if err := Clean(Item{Path: cache, clean: []string{os.Args[0], "-test.run=^TestToolHelper$"}, env: "FAKE_CACHE"}, false); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := h + "\n" + cache; string(b) != want {
+		t.Errorf("tool ran with dir and cache %q, want %q", b, want)
 	}
 }

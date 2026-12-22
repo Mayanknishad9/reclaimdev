@@ -54,7 +54,7 @@ func Find() []Disk {
 		if file == "" {
 			file = "ext4.vhdx"
 		}
-		add(Disk{Name: name, Path: filepath.Join(strings.TrimPrefix(base, `\\?\`), file), Docker: strings.HasPrefix(name, "docker-desktop")})
+		add(Disk{Name: name, Path: filepath.Join(strings.TrimPrefix(base, `\\?\`), file), Docker: isDocker(name)})
 	}
 	return out
 }

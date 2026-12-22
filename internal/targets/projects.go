@@ -15,7 +15,7 @@ var projectRules = []struct {
 	group, dir string
 	ok         func(parent, path string) bool
 }{
-	{"node_modules", "node_modules", func(_, _ string) bool { return true }},
+	{"node_modules", "node_modules", func(parent, _ string) bool { return exists(parent, "package.json") }},
 	{"venv", ".venv", isVenv},
 	{"venv", "venv", isVenv},
 	{"cargo-target", "target", func(parent, _ string) bool { return exists(parent, "Cargo.toml") }},
@@ -39,22 +39,38 @@ func exists(dir, name string) bool {
 var artifactNames = map[string]bool{"node_modules": true, ".venv": true, "venv": true, "target": true, "build": true, ".gradle": true, ".git": true}
 
 // newest returns the latest mtime of a project's top-level entries, ignoring artifact dirs.
+// If there are none it uses the project folder itself; if it cannot tell, it returns now.
 func newest(dir string) time.Time {
 	var t time.Time
-	entries, _ := os.ReadDir(dir)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return time.Now()
+	}
 	for _, e := range entries {
 		if artifactNames[e.Name()] {
 			continue
 		}
-		if info, err := e.Info(); err == nil && info.ModTime().After(t) {
+		info, err := e.Info()
+		if err != nil {
+			return time.Now()
+		}
+		if info.ModTime().After(t) {
 			t = info.ModTime()
 		}
+	}
+	if t.IsZero() {
+		info, err := os.Stat(dir)
+		if err != nil {
+			return time.Now()
+		}
+		return info.ModTime()
 	}
 	return t
 }
 
 // findProjects walks roots for artifact dirs of projects untouched for o.OlderThan.
-// It never follows links or junctions and skips hidden dirs it does not recognise.
+// It never follows links or junctions and skips hidden dirs it does not recognise
+// and the per-user app data folders, where installed programs keep their own node_modules.
 func findProjects(o Options, want func(string) bool) []Item {
 	if !want("node_modules") && !want("venv") && !want("cargo-target") && !want("gradle") {
 		return nil
@@ -62,6 +78,7 @@ func findProjects(o Options, want func(string) bool) []Item {
 	cutoff := time.Now().Add(-o.OlderThan)
 	var mu sync.Mutex
 	var out []Item
+	seen := map[string]bool{} // roots may overlap
 	var wg sync.WaitGroup
 	for _, root := range o.Roots {
 		if a, err := filepath.Abs(root); err == nil {
@@ -82,13 +99,16 @@ func findProjects(o Options, want func(string) bool) []Item {
 					if name == r.dir && r.ok(parent, p) {
 						if want(r.group) && newest(parent).Before(cutoff) {
 							mu.Lock()
-							out = append(out, Item{Group: r.group, Kind: "project", Path: p})
+							if !seen[p] {
+								seen[p] = true
+								out = append(out, Item{Group: r.group, Kind: "project", Path: p})
+							}
 							mu.Unlock()
 						}
 						return fs.SkipDir
 					}
 				}
-				if name == "node_modules" || strings.HasPrefix(name, ".") {
+				if name == "node_modules" || strings.HasPrefix(name, ".") || strings.EqualFold(p, cacheDir()) || strings.EqualFold(p, configDir()) {
 					return fs.SkipDir
 				}
 				return nil

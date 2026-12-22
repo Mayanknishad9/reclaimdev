@@ -4,6 +4,7 @@ package targets
 import (
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -22,8 +23,9 @@ import (
 type Target struct {
 	Name  string          // group name used by `clean`
 	Kind  string          // "cache" or "model"
-	Paths func() []string // candidate directories; missing ones are skipped
+	Paths func() []string // candidate directories; missing and relative ones are skipped
 	Clean []string        // the tool's own clean command; nil means remove the directory
+	Env   string          // variable that points Clean at the listed directory
 }
 
 // All lists every cache and model target.
@@ -40,6 +42,7 @@ type Item struct {
 	Size       int64    `json:"size"`
 	Duplicates []string `json:"duplicates,omitempty"`
 	clean      []string
+	env        string
 }
 
 // Options controls project discovery.
@@ -94,13 +97,13 @@ func Scan(o Options, groups map[string]bool) []Item {
 			continue
 		}
 		for _, p := range t.Paths() {
-			if p == "" {
-				continue
+			if !filepath.IsAbs(p) {
+				continue // an unset HOME or LOCALAPPDATA must not resolve to the working directory
 			}
 			p = filepath.Clean(p)
 			if k := strings.ToLower(p); !seen[k] && isDir(p) {
 				seen[k] = true
-				items = append(items, Item{Group: t.Name, Kind: t.Kind, Path: p, clean: t.Clean})
+				items = append(items, Item{Group: t.Name, Kind: t.Kind, Path: p, clean: t.Clean, env: t.Env})
 			}
 		}
 	}
@@ -140,7 +143,7 @@ func tool(it Item) bool {
 }
 
 // Clean removes one item returned by Scan. It refuses links, junctions,
-// filesystem roots and the home directory or any of its parents.
+// filesystem roots, and the user's own folders or any of their parents.
 func Clean(it Item, permanent bool) error {
 	fi, err := os.Lstat(it.Path)
 	if err != nil {
@@ -156,13 +159,17 @@ func Clean(it Item, permanent bool) error {
 	if filepath.Dir(abs) == abs {
 		return fmt.Errorf("refusing %s: filesystem root", abs)
 	}
-	if h, _ := os.UserHomeDir(); h != "" {
-		if rel, err := filepath.Rel(abs, h); err == nil && !strings.HasPrefix(rel, "..") {
-			return fmt.Errorf("refusing %s: it is your home directory or contains it", abs)
+	for _, p := range protected() {
+		if sameOrInside(p, abs, fi) {
+			return fmt.Errorf("refusing %s: it is or contains %s", abs, p)
 		}
 	}
 	if tool(it) {
 		cmd := exec.Command(it.clean[0], it.clean[1:]...)
+		cmd.Dir = home() // project config in the working directory must not redirect the tool
+		if it.env != "" {
+			cmd.Env = append(os.Environ(), it.env+"="+abs)
+		}
 		cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 		return cmd.Run()
 	}
@@ -172,20 +179,56 @@ func Clean(it Item, permanent bool) error {
 	return trash(abs)
 }
 
+// protected lists user folders Clean must never remove, even if a cache variable points at one.
+func protected() []string {
+	out := append(DefaultRoots(), cacheDir(), configDir())
+	if h := home(); h != "" {
+		out = append(out, h, filepath.Join(h, "Desktop"), filepath.Join(h, "Documents"), filepath.Join(h, "Downloads"))
+	}
+	return slices.DeleteFunc(out, func(p string) bool { return p == "" })
+}
+
+// sameOrInside reports whether p is dir or lies inside it. Comparing file identity
+// catches links, 8.3 names and other spellings of the same folder.
+func sameOrInside(p, dir string, info fs.FileInfo) bool {
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		p = r
+	}
+	for {
+		if strings.EqualFold(p, dir) {
+			return true
+		}
+		if fi, err := os.Stat(p); err == nil && os.SameFile(fi, info) {
+			return true
+		}
+		if filepath.Dir(p) == p {
+			return false
+		}
+		p = filepath.Dir(p)
+	}
+}
+
 // ParseAge parses "30d" (days) or any time.ParseDuration value.
 func ParseAge(s string) (time.Duration, error) {
 	if d, ok := strings.CutSuffix(s, "d"); ok {
 		n, err := strconv.Atoi(d)
-		if err != nil || n < 0 {
+		if err != nil || n < 0 || n > int(math.MaxInt64/(24*time.Hour)) {
 			return 0, fmt.Errorf("bad age %q", s)
 		}
 		return time.Duration(n) * 24 * time.Hour, nil
 	}
-	return time.ParseDuration(s)
+	age, err := time.ParseDuration(s)
+	if err == nil && age < 0 {
+		return 0, fmt.Errorf("bad age %q", s)
+	}
+	return age, err
 }
 
 // DefaultRoots returns the usual project folders under home that exist.
 func DefaultRoots() []string {
+	if home() == "" {
+		return nil
+	}
 	var out []string
 	for _, r := range []string{"source", "code", "projects", "dev", filepath.Join("Documents", "GitHub"), "oss"} {
 		if p := filepath.Join(home(), r); isDir(p) {
@@ -203,6 +246,8 @@ func SortBySize(items []Item) {
 func home() string { h, _ := os.UserHomeDir(); return h }
 
 func cacheDir() string { c, _ := os.UserCacheDir(); return c }
+
+func configDir() string { c, _ := os.UserConfigDir(); return c }
 
 // first returns the first non-empty value.
 func first(vals ...string) string {
